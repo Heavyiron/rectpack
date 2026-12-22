@@ -1,2 +1,133 @@
 # rectpack
-2D rectangle packing in C11 with Python bindings, per-axis gaps, optional rotation, weighted priorities and parallel search.
+
+Pack rectangles on a fixed-size sheet with a C11 solver and a Python
+`ctypes` binding. The solver chooses a subset when the whole job does
+not fit. Each result includes coordinates, orientations and the IDs
+of the remaining items.
+
+[Download v1.0.0](https://github.com/Heavyiron/rectpack/releases/tag/v1.0.0)
+· [C API](https://github.com/Heavyiron/rectpack/blob/v1.0.0/src/rectpack.h)
+· [Python binding](https://github.com/Heavyiron/rectpack/blob/v1.0.0/python/rectpack_py.py)
+
+## Try it in Python
+
+Extract the Windows or Linux x86-64 ZIP under **Assets**. Each archive
+includes the shared library, C header and Python module. The Windows
+package also includes a MinGW import library. Run this example from the
+directory containing `rectpack_py.py` and the shared library, with
+64-bit Python 3.9 or later. No third-party Python packages are needed.
+
+~~~python
+import sys
+from pathlib import Path
+from rectpack_py import Item, RectPack
+
+name = "rectpack.dll" if sys.platform == "win32" else "librectpack.so"
+solver = RectPack(str(Path(name).resolve()))
+result = solver.pack_single_bin(
+    [Item(1, 60, 40), Item(2, 40, 30), Item(3, 10, 40)],
+    bin_w=102, bin_h=40, gap_x=1, gap_y=1,
+    allow_rotation=True, area_exponent=1.0, time_limit_sec=0.25,
+)
+for part in result.placed:
+    print(part.item_id, part.x, part.y, part.w, part.h, part.rotated)
+print("Remaining IDs", result.leftover_ids)
+~~~
+
+All three parts fit in a single row when the second part rotates.
+The widths are 60, 30 and 10, with two gaps of 1. Their order can vary.
+
+## Choosing a layout
+
+- Give every item a unique integer ID. Pass raw sizes in one consistent
+  unit. Python rounds sizes to a grid with `scale=100` by default.
+  Keep scaled sizes, IDs and padded sheet dimensions in the signed
+  32-bit range. Choose a scale that represents the required precision.
+- Use `Item(4, 35, 18, allow_rotation=False)` for a fixed orientation.
+  An item can override the global rotation setting. The X and Y gaps
+  stay on the sheet axes when a part turns.
+- For maximum covered area use `area_exponent=1.0`. The Python default
+  of 1.2 favors large parts. The C API also accepts priorities and
+  explicit positive weights. Priority is compared first.
+- The solver combines a MaxRects seed, branch-and-bound search,
+  randomized restarts and local improvements. Set a positive time
+  budget to limit search. The limit is approximate. Use `optimal` to
+  tell whether the result was certified. A feasible result can be
+  useful even when there is no proof.
+- `pack_sheets_greedy` repeats single-sheet packing. It does not minimize
+  the number of sheets globally. Check all returned IDs against the
+  original job, especially for oversized parts and sheet limits.
+  If a sheet is empty, the helper skips the largest remaining item
+  before trying the next sheet.
+  The solver does not enforce guillotine cuts.
+
+## C API
+
+The C API uses integer coordinates. Reserve the gap once on each sheet
+axis, as the Python binding does internally. The following example
+uses the same 102 × 40 usable sheet and gaps as above.
+
+~~~c
+#include "rectpack.h"
+#include <stdio.h>
+
+int main(void) {
+    rp_item_t parts[] = {{1, 60, 40, -1}, {2, 40, 30, -1}, {3, 10, 40, -1}};
+    rp_config_t cfg;
+    rp_config_default(&cfg, 102 + 1, 40 + 1);
+    cfg.gap_x = cfg.gap_y = 1;
+    cfg.time_limit_sec = 0.25;
+    rp_bin_solution_t result;
+    int status = rp_pack_single_bin(parts, 3, &cfg, &result);
+    if (status == RP_OK) {
+        for (int i = 0; i < result.n_items; ++i) {
+            const rp_bin_item_result_t *p = &result.items[i];
+            if (p->placed) printf("%d at %d,%d\n", p->item_id, p->x, p->y);
+        }
+    }
+    rp_free_bin_solution(&result);
+    return status == RP_OK ? 0 : 1;
+}
+~~~
+
+The placement array follows input order. Release it once with
+`rp_free_bin_solution`. A progress callback can run on a worker thread.
+Copy any placement data you need before returning. The result's
+`bin_area` includes the extra gap allowance. For physical utilization
+divide `covered_area` by the usable sheet area.
+
+Validate input sizes and bound the worker count in a long-running
+service. Some internal allocations abort the process on exhaustion.
+The time budget does not limit memory usage.
+
+## Build and test
+
+Use CMake 3.16 or later and GCC. OpenMP is enabled by default.
+For a serial build add `-DRECTPACK_USE_OPENMP=OFF`.
+
+~~~sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+(cd build && ctest --output-on-failure)
+~~~
+
+On Linux the result is `build/librectpack.so`. Python tests run when
+CMake finds an interpreter. For the prebuilt Linux x86-64 library,
+use glibc 2.29 or later and the GNU OpenMP runtime (`libgomp.so.1`).
+
+Cross-compile the Windows x64 DLL with MinGW-w64 on Linux or WSL.
+
+~~~sh
+cmake -S . -B build-win -DCMAKE_SYSTEM_NAME=Windows \
+  -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc -DCMAKE_BUILD_TYPE=Release
+cmake --build build-win --parallel
+~~~
+
+Run `build-win/test_rectpack.exe` and
+`python tests/test_bindings.py build-win/rectpack.dll` on Windows.
+The DLL targets x86-64-v2 and includes its OpenMP runtime.
+
+## License
+
+rectpack is released under the [MIT License](LICENSE).
+The Windows ZIP includes third-party notices in `notices/`.

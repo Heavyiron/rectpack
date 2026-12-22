@@ -1,0 +1,9 @@
+LIBRARY rectpack
+EXPORTS
+    rp_config_default
+    rp_pack_single_bin
+    rp_pack_single_bin_prioritized
+    rp_pack_single_bin_weighted
+    rp_pack_single_bin_traced
+    rp_pack_single_bin_diagnostics
+    rp_free_bin_solution
