@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rectpack-native"
-version = "1.0.0"
+version = "1.0.1"
 description = "Parallel 2D rectangle packing with per-axis gaps and optional rotation, powered by a C11 solver"
 requires-python = ">=3.9"
 readme = "README.md"

@@ -5,7 +5,7 @@ Pack rectangles on a fixed-size sheet with a C11 solver and a Python
 not fit. Each result includes coordinates, orientations and the IDs
 of the remaining items.
 
-[Download v1.0.0](https://github.com/Heavyiron/rectpack/releases/tag/v1.0.0)
+[Download v1.0.1](https://github.com/Heavyiron/rectpack/releases/tag/v1.0.1)
 · [C API](https://github.com/Heavyiron/rectpack/blob/v1.0.0/src/rectpack.h)
 · [Python binding](https://github.com/Heavyiron/rectpack/blob/main/python/rectpack_py.py)
 
@@ -39,7 +39,7 @@ print("Remaining IDs", result.leftover_ids)
 All three parts fit in a single row when the second part rotates.
 The widths are 60, 30 and 10, with two gaps of 1. Their order can vary.
 
-For the standalone v1.0.0 ZIP on GitHub, extract the archive and use
+For the standalone ZIP on GitHub, extract the archive and use
 `from rectpack_py import Item, RectPack` with an explicit path, for example
 `RectPack(r"C:\tools\rectpack.dll")` or `RectPack("/opt/rectpack/librectpack.so")`.
 
@@ -61,10 +61,12 @@ For the standalone v1.0.0 ZIP on GitHub, extract the archive and use
   tell whether the result was certified. A feasible result can be
   useful even when there is no proof.
 - `pack_sheets_greedy` repeats single-sheet packing. It does not minimize
-  the number of sheets globally. Check all returned IDs against the
-  original job, especially for oversized parts and sheet limits.
-  If a sheet is empty, the helper skips the largest remaining item
-  before trying the next sheet.
+  the number of sheets globally. There is no fixed sheet limit by default
+  (`max_sheets=None`); pass an explicit limit if needed. Empty attempts are
+  omitted from results and sheet callbacks. After an empty attempt, the
+  helper skips the largest remaining item and retries. A `RuntimeWarning`
+  reports any unplaced items, including those left at an explicit limit.
+  Check all returned placement IDs against the original job.
   The solver does not enforce guillotine cuts.
 
 ### MaxRects in the current source
@@ -74,7 +76,8 @@ Short Side Fit, Best Area Fit, Best Long Side Fit and Bottom Left in that
 order. All four starts share 2% of the time limit, capped at 10 ms
 (10 ms for an unlimited solve). Each start can improve the incumbent by
 priority, then score, then covered area. A proof ends the search immediately.
-The v1.0.0 binaries use only Best Short Side Fit for this step.
+The v1.0.0 binaries used only Best Short Side Fit for this step;
+v1.0.1 includes all four starts.
 
 ## C API
 

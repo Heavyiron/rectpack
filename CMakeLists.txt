@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(rectpack VERSION 1.0.0 LANGUAGES C)
+project(rectpack VERSION 1.0.1 LANGUAGES C)
 
 option(BUILD_SHARED_LIBS "Build a shared library" ON)
 option(RECTPACK_USE_OPENMP "Enable parallel search" ON)

@@ -1,5 +1,6 @@
 import ctypes
 import os
+import warnings
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
@@ -343,7 +344,7 @@ class RectPack:
         bin_h: float,
         allow_rotation: bool = True,
         time_limit_per_sheet_sec: float = 15.0,
-        max_sheets: int = 200,
+        max_sheets: Optional[int] = None,
         scale: int = 100,
         num_threads: int = 4,
         verbose: bool = False,
@@ -357,11 +358,20 @@ class RectPack:
         gap_x: float = 0.0,
         gap_y: float = 0.0,
     ) -> List[BinResult]:
+        """Pack successive nonempty sheets, with no fixed sheet limit by default.
+
+        Warn if any input item remains unplaced (including an explicit sheet
+        limit or an empty solve). Results and sheet callbacks only describe
+        sheets containing at least one placement.
+        """
         if auto_prefer_fewer_items and items:
             filler_max_area_mm2, prefer_fewer_items_penalty_mm2 = auto_tune_prefer_fewer_items(items)
             auto_prefer_fewer_items = False
 
         remaining = list(items)
+        if max_sheets is None:
+            max_sheets = len(remaining)
+        skipped_ids: List[int] = []
         results: List[BinResult] = []
         sheet_idx = 0
         while remaining and sheet_idx < max_sheets:
@@ -385,11 +395,8 @@ class RectPack:
             )
             if not res.placed:
                 biggest = max(remaining, key=lambda it: it.w * it.h)
-                results.append(res)
-                if on_sheet_done:
-                    on_sheet_done(sheet_idx, res)
+                skipped_ids.append(biggest.id)
                 remaining.remove(biggest)
-                sheet_idx += 1
                 continue
 
             results.append(res)
@@ -398,5 +405,21 @@ class RectPack:
             placed_ids = {p.item_id for p in res.placed}
             remaining = [it for it in remaining if it.id not in placed_ids]
             sheet_idx += 1
+
+        unplaced_ids = skipped_ids + [it.id for it in remaining]
+        if unplaced_ids:
+            sample = ", ".join(str(item_id) for item_id in unplaced_ids[:10])
+            suffix = ", ..." if len(unplaced_ids) > 10 else ""
+            reasons = []
+            if skipped_ids:
+                reasons.append(f"{len(skipped_ids)} after empty solves")
+            if remaining:
+                reasons.append(f"{len(remaining)} at the sheet limit")
+            warnings.warn(
+                f"pack_sheets_greedy left {len(unplaced_ids)} item(s) unplaced "
+                f"({'; '.join(reasons)}; IDs: {sample}{suffix})",
+                RuntimeWarning,
+                stacklevel=2,
+            )
         return results
 

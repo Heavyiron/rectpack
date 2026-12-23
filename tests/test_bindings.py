@@ -63,6 +63,56 @@ class PackingTests(unittest.TestCase):
         self.assertEqual(len(sheets), 3)
         self.assertCountEqual([p.item_id for s in sheets for p in s.placed], range(3))
 
+    def test_oversized_items_do_not_create_empty_sheets(self):
+        items = [Item(1, 9, 5), Item(2, 20, 20), Item(3, 30, 30)]
+        callbacks = []
+        with self.assertWarnsRegex(RuntimeWarning, r"left 2 item"):
+            sheets = self.rp.pack_sheets_greedy(
+                items, 10, 5, num_threads=1, time_limit_per_sheet_sec=0.01,
+                on_sheet_done=lambda idx, res: callbacks.append((idx, res)),
+            )
+        self.assertEqual(len(sheets), 1)
+        self.assertEqual([p.item_id for p in sheets[0].placed], [1])
+        self.assertEqual(callbacks, [(0, sheets[0])])
+        self.assertCountEqual(sheets[0].leftover_ids, [2, 3])
+
+    def test_all_oversized_return_no_sheets(self):
+        callbacks = []
+        with self.assertWarnsRegex(RuntimeWarning, r"left 2 item"):
+            sheets = self.rp.pack_sheets_greedy(
+                [Item(1, 20, 20), Item(2, 30, 30)], 10, 5,
+                num_threads=1, time_limit_per_sheet_sec=0.01,
+                on_sheet_done=lambda idx, res: callbacks.append(idx),
+            )
+        self.assertEqual(sheets, [])
+        self.assertEqual(callbacks, [])
+
+    def test_default_sheet_limit_exceeds_200(self):
+        items = [Item(i, 10, 5) for i in range(205)]
+        callbacks = []
+        sheets = self.rp.pack_sheets_greedy(
+            items, 10, 5, allow_rotation=False, num_threads=1,
+            time_limit_per_sheet_sec=0.01,
+            on_sheet_done=lambda idx, res: callbacks.append(idx),
+        )
+        self.assertEqual(len(sheets), 205)
+        self.assertTrue(all(len(s.placed) == 1 for s in sheets))
+        self.assertCountEqual([p.item_id for s in sheets for p in s.placed], range(205))
+        self.assertEqual(callbacks, list(range(205)))
+
+    def test_explicit_sheet_limit_warns(self):
+        items = [Item(i, 10, 5) for i in range(3)]
+        with self.assertWarnsRegex(RuntimeWarning, r"left 1 item.*sheet limit"):
+            sheets = self.rp.pack_sheets_greedy(
+                items, 10, 5, max_sheets=2, allow_rotation=False,
+                num_threads=1, time_limit_per_sheet_sec=0.01,
+            )
+        self.assertEqual(len(sheets), 2)
+        self.assertEqual(len(sheets[-1].leftover_ids), 1)
+
+    def test_empty_input(self):
+        self.assertEqual(self.rp.pack_sheets_greedy([], 10, 5), [])
+
     def test_invalid_dimensions(self):
         with self.assertRaises(RectPackError):
             self.pack([Item(7, 0, 5)])
