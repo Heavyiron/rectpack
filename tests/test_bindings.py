@@ -3,8 +3,11 @@ import unittest
 from itertools import combinations
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
-from rectpack_py import Item, RectPack, RectPackError
+if __name__ == "__main__" and sys.argv[1:2] == ["--installed"]:
+    from rectpack_native import Item, RectPack, RectPackError
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
+    from rectpack_py import Item, RectPack, RectPackError
 
 
 class PackingTests(unittest.TestCase):
@@ -38,6 +41,21 @@ class PackingTests(unittest.TestCase):
         for a, b in combinations(result.placed, 2):
             self.assertTrue(abs(a.x - b.x) >= 3.75 or abs(a.y - b.y) >= 3.5)
 
+    def test_quick_start(self):
+        result = self.rp.pack_single_bin(
+            [Item(1, 60, 40), Item(2, 40, 30), Item(3, 10, 40)],
+            bin_w=102, bin_h=40, gap_x=1, gap_y=1, allow_rotation=True,
+            area_exponent=1.0, num_threads=2, time_limit_sec=0.25,
+        )
+        self.assertEqual(result.leftover_ids, [])
+        self.assertCountEqual([p.item_id for p in result.placed], [1, 2, 3])
+        self.assertEqual([p.item_id for p in result.placed if p.rotated], [2])
+        x = 0
+        for part in sorted(result.placed, key=lambda p: p.x):
+            self.assertEqual((part.x, part.y, part.h), (x, 0, 40))
+            self.assertEqual(part.w, {1: 60, 2: 30, 3: 10}[part.item_id])
+            x += part.w + 1
+
     def test_multiple_sheets(self):
         items = [Item(i, 9, 5) for i in range(3)]
         sheets = self.rp.pack_sheets_greedy(items, 10, 5, num_threads=2,
@@ -51,5 +69,6 @@ class PackingTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    PackingTests.rp = RectPack(str(Path(sys.argv.pop(1)).resolve()))
+    source = sys.argv.pop(1)
+    PackingTests.rp = RectPack() if source == "--installed" else RectPack(str(Path(source).resolve()))
     unittest.main()

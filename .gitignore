@@ -6,3 +6,7 @@ __pycache__/
 *.o
 *.a
 *.exe
+/dist/
+/wheelhouse/
+*.egg-info/
+/python/notices/

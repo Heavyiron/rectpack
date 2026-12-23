@@ -174,7 +174,10 @@ def auto_tune_prefer_fewer_items(
 
 
 class RectPack:
-    def __init__(self, lib_path: str):
+    def __init__(self, lib_path: Optional[str] = None):
+        if lib_path is None:
+            name = "rectpack.dll" if os.name == "nt" else "librectpack.so"
+            lib_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
         if not os.path.isfile(lib_path):
             raise FileNotFoundError(f"Shared library not found: {lib_path}")
         self._lib = ctypes.CDLL(lib_path)

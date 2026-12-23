@@ -1,4 +1,4 @@
-# rectpack
+# rectpack-native
 
 Pack rectangles on a fixed-size sheet with a C11 solver and a Python
 `ctypes` binding. The solver chooses a subset when the whole job does
@@ -7,23 +7,25 @@ of the remaining items.
 
 [Download v1.0.0](https://github.com/Heavyiron/rectpack/releases/tag/v1.0.0)
 · [C API](https://github.com/Heavyiron/rectpack/blob/v1.0.0/src/rectpack.h)
-· [Python binding](https://github.com/Heavyiron/rectpack/blob/v1.0.0/python/rectpack_py.py)
+· [Python binding](https://github.com/Heavyiron/rectpack/blob/main/python/rectpack_py.py)
 
 ## Try it in Python
 
-Extract the Windows or Linux x86-64 ZIP under **Assets**. Each archive
-includes the shared library, C header and Python module. The Windows
-package also includes a MinGW import library. Run this example from the
-directory containing `rectpack_py.py` and the shared library, with
-64-bit Python 3.9 or later. No third-party Python packages are needed.
+Install the wheel for 64-bit Python 3.9 or later on Windows x64
+(x86-64-v2 CPU) or Linux x86-64 with glibc. The wheel includes the native
+solver and its OpenMP runtime. No compiler is needed.
+
+~~~sh
+python -m pip install rectpack-native
+~~~
+
+The import name is `rectpack_native`. It can coexist with the separate
+[`rectpack` project](https://pypi.org/project/rectpack/), which has a different API.
 
 ~~~python
-import sys
-from pathlib import Path
-from rectpack_py import Item, RectPack
+from rectpack_native import Item, RectPack
 
-name = "rectpack.dll" if sys.platform == "win32" else "librectpack.so"
-solver = RectPack(str(Path(name).resolve()))
+solver = RectPack()
 result = solver.pack_single_bin(
     [Item(1, 60, 40), Item(2, 40, 30), Item(3, 10, 40)],
     bin_w=102, bin_h=40, gap_x=1, gap_y=1,
@@ -36,6 +38,10 @@ print("Remaining IDs", result.leftover_ids)
 
 All three parts fit in a single row when the second part rotates.
 The widths are 60, 30 and 10, with two gaps of 1. Their order can vary.
+
+For the standalone v1.0.0 ZIP on GitHub, extract the archive and use
+`from rectpack_py import Item, RectPack` with an explicit path, for example
+`RectPack(r"C:\tools\rectpack.dll")` or `RectPack("/opt/rectpack/librectpack.so")`.
 
 ## Choosing a layout
 
@@ -127,7 +133,24 @@ Run `build-win/test_rectpack.exe` and
 `python tests/test_bindings.py build-win/rectpack.dll` on Windows.
 The DLL targets x86-64-v2 and includes its OpenMP runtime.
 
+### Package a Python wheel
+
+Use Python 3.11 or later to build in a clean checkout. The staging
+script verifies the archive against the SHA-256 digest recorded in
+`.github/pypi-release.json`. To use a downloaded archive, pass the
+directory containing it as the script's argument.
+
+~~~sh
+python -m pip install build
+python tools/stage_native.py
+python -m build --wheel
+~~~
+
+The Linux release job also runs `auditwheel repair` to bundle the GNU
+OpenMP runtime. After installing a wheel, run
+`python -I tests/test_bindings.py --installed` to test the installed copy.
+
 ## License
 
-rectpack is released under the [MIT License](LICENSE).
-The Windows ZIP includes third-party notices in `notices/`.
+rectpack is released under the [MIT License](https://github.com/Heavyiron/rectpack/blob/main/LICENSE).
+The wheels and Windows ZIP include third-party notices in `notices/`.

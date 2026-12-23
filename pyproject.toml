@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rectpack-native"
+version = "1.0.0"
+description = "Parallel 2D rectangle packing with per-axis gaps and optional rotation, powered by a C11 solver"
+requires-python = ">=3.9"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["rectangle-packing", "bin-packing", "maxrects", "optimization", "openmp"]
+classifiers = [
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: C",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+
+[project.urls]
+Repository = "https://github.com/Heavyiron/rectpack"
+Issues = "https://github.com/Heavyiron/rectpack/issues"
+"Native releases" = "https://github.com/Heavyiron/rectpack/releases"
+
+[tool.setuptools]
+packages = ["rectpack_native"]
+package-dir = {rectpack_native = "python"}
+include-package-data = false
+
+[tool.setuptools.package-data]
+rectpack_native = ["rectpack.dll", "librectpack.so", "notices/*.txt"]
