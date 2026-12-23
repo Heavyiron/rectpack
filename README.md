@@ -67,6 +67,15 @@ For the standalone v1.0.0 ZIP on GitHub, extract the archive and use
   before trying the next sheet.
   The solver does not enforce guillotine cuts.
 
+### MaxRects in the current source
+
+If the greedy layout fails to prove optimality, the solver tries Best
+Short Side Fit, Best Area Fit, Best Long Side Fit and Bottom Left in that
+order. All four starts share 2% of the time limit, capped at 10 ms
+(10 ms for an unlimited solve). Each start can improve the incumbent by
+priority, then score, then covered area. A proof ends the search immediately.
+The v1.0.0 binaries use only Best Short Side Fit for this step.
+
 ## C API
 
 The C API uses integer coordinates. Reserve the gap once on each sheet
@@ -149,6 +158,15 @@ python -m build --wheel
 The Linux release job also runs `auditwheel repair` to bundle the GNU
 OpenMP runtime. After installing a wheel, run
 `python -I tests/test_bindings.py --installed` to test the installed copy.
+
+## Acknowledgments
+
+Thanks to [Ramcharan](https://github.com/p-ramcharan-dev), author of
+[fastrectpack](https://github.com/p-ramcharan-dev/fastrectpack/blob/f474cb04e7b2c1175f6be07e819c53fa0cdb6f9a/src/fastrectpack/_native.cpp).
+His implementation of Jukka Jylänki's MaxRects algorithm inspired two
+changes in our C solver. We skip comparisons between unchanged free
+rectangles during pruning and try several placement rules for the initial
+layout.
 
 ## License
 

@@ -1036,8 +1036,11 @@ static int contains_rect(free_rect_t outer, free_rect_t inner) {
         outer.right >= inner.right && outer.bottom >= inner.bottom;
 }
 
-static int add_free_rect(free_rect_t *free_rects, int n, free_rect_t rect) {
-    for (int i = 0; i < n;) {
+static int add_free_rect(free_rect_t *free_rects, int kept, int n, free_rect_t rect) {
+    // A fragment cannot contain a survivor unless its parent already did.
+    for (int i = 0; i < kept; i++)
+        if (contains_rect(free_rects[i], rect)) return n;
+    for (int i = kept; i < n;) {
         if (contains_rect(free_rects[i], rect)) return n;
         if (contains_rect(rect, free_rects[i])) free_rects[i] = free_rects[--n];
         else i++;
@@ -1048,42 +1051,83 @@ static int add_free_rect(free_rect_t *free_rects, int n, free_rect_t rect) {
 }
 
 static int maxrects_split(const free_rect_t *free_rects, int n, free_rect_t used, free_rect_t *next) {
-    int count = 0;
+    int hits[RP_MAXRECTS_FREE_CAP];
+    int kept = 0, nhits = 0;
+    // The input is already pruned. Keep disjoint rectangles without comparing
+    // them to one another, then split every intersecting rectangle.
     for (int i = 0; i < n; i++) {
         free_rect_t r = free_rects[i];
-        if (used.x >= r.right || used.right <= r.x || used.y >= r.bottom || used.bottom <= r.y) {
-            count = add_free_rect(next, count, r);
-            if (count < 0) return -1;
-            continue;
-        }
-        // Free rectangles can overlap, so every intersecting rectangle must be split.
+        if (used.x >= r.right || used.right <= r.x || used.y >= r.bottom || used.bottom <= r.y)
+            next[kept++] = r;
+        else
+            hits[nhits++] = i;
+    }
+    int count = kept;
+    for (int i = 0; i < nhits; i++) {
+        free_rect_t r = free_rects[hits[i]];
         if (used.x > r.x) {
-            count = add_free_rect(next, count, (free_rect_t){r.x, r.y, used.x, r.bottom});
+            count = add_free_rect(next, kept, count, (free_rect_t){r.x, r.y, used.x, r.bottom});
             if (count < 0) return -1;
         }
         if (used.right < r.right) {
-            count = add_free_rect(next, count, (free_rect_t){used.right, r.y, r.right, r.bottom});
+            count = add_free_rect(next, kept, count, (free_rect_t){used.right, r.y, r.right, r.bottom});
             if (count < 0) return -1;
         }
         if (used.y > r.y) {
-            count = add_free_rect(next, count, (free_rect_t){r.x, r.y, r.right, used.y});
+            count = add_free_rect(next, kept, count, (free_rect_t){r.x, r.y, r.right, used.y});
             if (count < 0) return -1;
         }
         if (used.bottom < r.bottom) {
-            count = add_free_rect(next, count, (free_rect_t){r.x, used.bottom, r.right, r.bottom});
+            count = add_free_rect(next, kept, count, (free_rect_t){r.x, used.bottom, r.right, r.bottom});
             if (count < 0) return -1;
         }
     }
     return count;
 }
 
-static void knap_maxrects_seed(const solver_t *base, double deadline, rect_t *out_flat, int *out_placed,
-                              int64_t *out_area, double *out_score, int64_t *out_priority) {
+typedef enum { MR_BSSF, MR_BAF, MR_BLSF, MR_BL } maxrects_rule_t;
+
+static const orientation_t *maxrects_choose(const free_rect_t *free_rects, int nfree,
+                                            const witem_t *it, maxrects_rule_t rule, free_rect_t *used) {
+    const orientation_t *chosen = NULL;
+    int64_t best = 0;
+    int best_tie = 0;
+    for (int j = 0; j < nfree; j++) {
+        free_rect_t r = free_rects[j];
+        int w = r.right - r.x, h = r.bottom - r.y;
+        for (int o = 0; o < it->n_orientations; o++) {
+            const orientation_t *orient = &it->orientations[o];
+            int dx = w - orient->w, dy = h - orient->h;
+            if (dx < 0 || dy < 0) continue;
+            int64_t fit;
+            int tie;
+            switch (rule) {
+                case MR_BAF:  fit = (int64_t)w * h - orient->footprint; tie = imin(dx, dy); break;
+                case MR_BLSF: fit = imax(dx, dy); tie = imin(dx, dy); break;
+                case MR_BL:   fit = r.y + orient->h; tie = r.x; break;
+                default:      fit = imin(dx, dy); tie = imax(dx, dy); break; // BSSF
+            }
+            if (chosen && fit > best) continue;
+            if (chosen && fit == best) {
+                if (tie > best_tie) continue;
+                if (tie == best_tie && (r.y > used->y || (r.y == used->y && r.x >= used->x))) continue;
+            }
+            best = fit;
+            best_tie = tie;
+            chosen = orient;
+            *used = (free_rect_t){r.x, r.y, r.x + orient->w, r.y + orient->h};
+        }
+    }
+    return chosen;
+}
+
+static int knap_maxrects_seed(const solver_t *base, double deadline, maxrects_rule_t rule,
+                             rect_t *placements, shared_knap_t *shared,
+                             int64_t *out_area, double *out_score, int64_t *out_priority) {
     free_rect_t buffers[2][RP_MAXRECTS_FREE_CAP];
     free_rect_t *free_rects = buffers[0], *next = buffers[1];
     free_rects[0] = (free_rect_t){0, 0, base->cfg.bin_w, base->cfg.bin_h};
     int nfree = 1;
-    rect_t *placements = (rect_t *)xmalloc(sizeof(*placements) * (size_t)base->n);
     int count = 0, best_count = 0, penalized_count = 0;
     int64_t area = 0, priority = 0;
     double weighted = 0.0;
@@ -1092,24 +1136,8 @@ static void knap_maxrects_seed(const solver_t *base, double deadline, rect_t *ou
         const witem_t *it = &base->items[i];
         const int penalized = it->area >= base->cfg.item_penalty_min_area;
         if (it->priority == 0 && penalized && it->weighted_area < (double)base->cfg.item_count_penalty) continue;
-        int short_fit = 0, long_fit = 0;
-        const orientation_t *chosen = NULL;
         free_rect_t used = {0};
-        for (int j = 0; j < nfree; j++) {
-            free_rect_t r = free_rects[j];
-            for (int o = 0; o < it->n_orientations; o++) {
-                const orientation_t *orient = &it->orientations[o];
-                int dx = r.right - r.x - orient->w, dy = r.bottom - r.y - orient->h;
-                if (dx < 0 || dy < 0) continue;
-                int short_side = imin(dx, dy), long_side = imax(dx, dy);
-                if (chosen && (short_side > short_fit || (short_side == short_fit &&
-                    (long_side > long_fit || (long_side == long_fit &&
-                    (r.y > used.y || (r.y == used.y && r.x >= used.x))))))) continue;
-                short_fit = short_side; long_fit = long_side;
-                chosen = orient;
-                used = (free_rect_t){r.x, r.y, r.x + orient->w, r.y + orient->h};
-            }
-        }
+        const orientation_t *chosen = maxrects_choose(free_rects, nfree, it, rule, &used);
         if (!chosen) continue;
         if (now_sec() >= deadline) break;
         placements[count++] = (rect_t){used.x, used.y, chosen->w, chosen->h, it->orig_index, chosen->rotated};
@@ -1121,20 +1149,22 @@ static void knap_maxrects_seed(const solver_t *base, double deadline, rect_t *ou
             (score > *out_score || (score == *out_score && area > *out_area)))) {
             best_count = count;
             *out_area = area; *out_score = score; *out_priority = priority;
+            if (area == shared->proof_area && priority == shared->proof_priority) break;
         }
+        if (i + 1 == base->n) break;
         nfree = maxrects_split(free_rects, nfree, used, next);
         free_rect_t *prev = free_rects;
         free_rects = next; next = prev;
     }
     if (best_count) {
-        memset(out_placed, 0, (size_t)base->n * sizeof(*out_placed));
+        memset(shared->out_placed, 0, (size_t)base->n * sizeof(*shared->out_placed));
         for (int i = 0; i < best_count; i++) {
             rect_t r = placements[i];
-            out_flat[r.search_idx] = r;
-            out_placed[r.search_idx] = 1;
+            shared->out_flat[r.search_idx] = r;
+            shared->out_placed[r.search_idx] = 1;
         }
     }
-    free(placements);
+    return best_count != 0;
 }
 
 static void knap_greedy_repair(const solver_t *base, shared_knap_t *shared) {
@@ -1758,9 +1788,17 @@ int rp_pack_single_bin_diagnostics(const rp_item_t *items, const double *weights
         double budget = cfg->time_limit_sec > 0 ? cfg->time_limit_sec * RP_MAXRECTS_BUDGET_FRACTION : RP_MAXRECTS_MAX_SEC;
         double seed_deadline = fmin(deadline, now + fmin(budget, RP_MAXRECTS_MAX_SEC));
         if (now < seed_deadline) {
-            const int64_t v0 = seed_value, p0 = seed_priority; const double s0 = seed_score;
-            knap_maxrects_seed(&base, seed_deadline, shared.out_flat, shared.out_placed, &seed_value, &seed_score, &seed_priority);
-            if (seed_value != v0 || seed_priority != p0 || seed_score != s0) seed_tag = RP_SRC_MAXRECTS;
+            // Give the original short-side rule first use of the shared budget.
+            const maxrects_rule_t rules[] = { MR_BSSF, MR_BAF, MR_BLSF, MR_BL };
+            rect_t *placements = (rect_t *)xmalloc(sizeof(*placements) * (size_t)n_items);
+            for (size_t k = 0; k < sizeof(rules) / sizeof(*rules); k++) {
+                if (now_sec() >= seed_deadline) break;
+                if (knap_maxrects_seed(&base, seed_deadline, rules[k], placements, &shared,
+                                       &seed_value, &seed_score, &seed_priority))
+                    seed_tag = RP_SRC_MAXRECTS;
+                if (seed_value == shared.proof_area && seed_priority == shared.proof_priority) break;
+            }
+            free(placements);
         }
     }
     atomic_init(&shared.best_score, seed_score);
